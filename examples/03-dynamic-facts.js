@@ -38,7 +38,7 @@ async function start () {
       }, {
         fact: 'account-information',
         operator: 'in',
-        value: ['active', 'paid-leave'], // 'status'' can be active or paid-leave
+        value: ['active', 'paid-leave'], // 'status' can be active or paid-leave
         path: '$.status' // access the 'status' property of "account-information"
       }, {
         fact: 'account-information',
@@ -61,18 +61,25 @@ async function start () {
    * into the engine.  The major advantage of this technique is that although there are THREE conditions
    * requiring this data, only ONE api call is made.  This results in much more efficient runtime performance.
    */
-  engine.addFact('account-information', function (params, almanac) {
-    return almanac.factValue('accountId')
-      .then(accountId => {
-        return apiClient.getAccountInformation(accountId)
-      })
+  engine.addFact('account-information', async function (params, almanac) {
+    try {
+      const accountId = await almanac.factValue('accountId')
+      return await apiClient.getAccountInformation(accountId)
+    } catch (err) {
+      console.error('Error fetching account-information:', err)
+      throw err
+    }
   })
 
   // define fact(s) known at runtime
   const facts = { accountId: 'lincoln' }
   const { events } = await engine.run(facts)
 
-  console.log(facts.accountId + ' is a ' + events.map(event => event.params.message))
+  if (events.length > 0) {
+    console.log(facts.accountId + ' is a ' + events.map(event => event.params.message).join(', '))
+  } else {
+    console.log(facts.accountId + ' did not meet conditions for the microsoft-christmas-pto rule')
+  }
 }
 start()
 
