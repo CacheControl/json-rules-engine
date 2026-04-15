@@ -2,12 +2,31 @@
 
 import Operator from './operator'
 import OperatorDecorator from './operator-decorator'
+import defaultOperators from './engine-default-operators'
+import defaultDecorators from './engine-default-operator-decorators'
 import debug from './debug'
 
+let sharedInstance = null
+
 export default class OperatorMap {
-  constructor () {
+  constructor (options = {}) {
     this.operators = new Map()
     this.decorators = new Map()
+    this.parent = options.parent || null
+  }
+
+  /**
+   * Returns a shared OperatorMap pre-populated with default operators and decorators.
+   * This singleton is reused across Engine instances to avoid redundant allocations.
+   * @returns {OperatorMap}
+   */
+  static shared () {
+    if (!sharedInstance) {
+      sharedInstance = new OperatorMap()
+      defaultOperators.forEach(o => sharedInstance.addOperator(o))
+      defaultDecorators.forEach(d => sharedInstance.addOperatorDecorator(d))
+    }
+    return sharedInstance
   }
 
   /**
@@ -95,20 +114,31 @@ export default class OperatorMap {
 
   /**
    * Get the Operator, or null applies decorators as needed
+   * Checks local operators first, then falls back to parent if set.
    * @param {string} name - the name of the operator including any decorators
    * @returns an operator or null
    */
   get (name) {
+    // Fast path: check local cache first
+    if (this.operators.has(name)) {
+      return this.operators.get(name)
+    }
+
+    // Check parent for cached decorated operators
+    if (this.parent && this.parent.operators.has(name)) {
+      return this.parent.operators.get(name)
+    }
+
     const decorators = []
     let opName = name
     // while we don't already have this operator
-    while (!this.operators.has(opName)) {
+    while (!this._hasOperator(opName)) {
       // try splitting on the decorator symbol (:)
       const firstDecoratorIndex = opName.indexOf(':')
       if (firstDecoratorIndex > 0) {
         // if there is a decorator, and it's a valid decorator
         const decoratorName = opName.slice(0, firstDecoratorIndex)
-        const decorator = this.decorators.get(decoratorName)
+        const decorator = this._getDecorator(decoratorName)
         if (!decorator) {
           debug('operatorMap::get invalid decorator', { name: decoratorName })
           return null
@@ -123,7 +153,7 @@ export default class OperatorMap {
       }
     }
 
-    let op = this.operators.get(opName)
+    let op = this._getOperator(opName)
     // apply all the decorators
     for (let i = 0; i < decorators.length; i++) {
       op = decorators[i].decorate(op)
@@ -133,5 +163,26 @@ export default class OperatorMap {
     }
     // return the operation
     return op
+  }
+
+  /**
+   * Check if operator exists locally or in parent
+   */
+  _hasOperator (name) {
+    return this.operators.has(name) || (this.parent && this.parent.operators.has(name))
+  }
+
+  /**
+   * Get operator from local map or parent
+   */
+  _getOperator (name) {
+    return this.operators.get(name) || (this.parent && this.parent.operators.get(name))
+  }
+
+  /**
+   * Get decorator from local map or parent
+   */
+  _getDecorator (name) {
+    return this.decorators.get(name) || (this.parent && this.parent.decorators.get(name))
   }
 }

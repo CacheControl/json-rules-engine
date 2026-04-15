@@ -26,13 +26,11 @@ class Engine extends EventEmitter {
     this.allowUndefinedConditions = options.allowUndefinedConditions || false
     this.replaceFactsInEventParams = options.replaceFactsInEventParams || false
     this.pathResolver = options.pathResolver
-    this.operators = new OperatorMap()
+    this.operators = new OperatorMap({ parent: OperatorMap.shared() })
     this.facts = new Map()
     this.conditions = new Map()
     this.status = READY
     rules.map(r => this.addRule(r))
-    defaultOperators.map(o => this.addOperator(o))
-    defaultDecorators.map(d => this.addOperatorDecorator(d))
   }
 
   /**
@@ -317,6 +315,112 @@ class Engine extends EventEmitter {
           failureEvents: almanac.getEvents('failure')
         })
       }).catch(reject)
+    })
+  }
+
+  /**
+   * Lightweight static evaluation of conditions against facts using the shared operator registry.
+   * Avoids EventEmitter, Rule, and full Almanac overhead for high-throughput bulk evaluation.
+   *
+   * @param {Object} conditions - condition tree with all/any/not structure
+   * @param {Object} facts - plain object of fact key-value pairs
+   * @param {Object} [options] - evaluation options
+   * @param {boolean} [options.allowUndefinedFacts=false] - allow undefined fact references
+   * @param {Function} [options.pathResolver] - custom path resolver for nested properties
+   * @param {OperatorMap} [options.operatorMap] - custom operator map (defaults to shared)
+   * @returns {Promise<{results: Array, failureResults: Array, events: Array, failureEvents: Array}>}
+   */
+  static evaluate (conditions, facts, options = {}) {
+    const operatorMap = options.operatorMap || OperatorMap.shared()
+
+    const almanac = new Almanac({
+      allowUndefinedFacts: options.allowUndefinedFacts || false,
+      pathResolver: options.pathResolver
+    })
+
+    for (const factId in facts) {
+      almanac.addFact(new Fact(factId, facts[factId]))
+    }
+
+    const rootCondition = new Condition(conditions)
+
+    const evaluateCondition = (condition) => {
+      if (condition.isBooleanOperator()) {
+        const subConditions = condition[condition.operator]
+        let comparisonPromise
+        if (condition.operator === 'all') {
+          comparisonPromise = all(subConditions)
+        } else if (condition.operator === 'any') {
+          comparisonPromise = any(subConditions)
+        } else {
+          comparisonPromise = notOp(subConditions)
+        }
+        return comparisonPromise.then((comparisonValue) => {
+          condition.result = comparisonValue === true
+          return condition.result
+        })
+      } else {
+        return condition
+          .evaluate(almanac, operatorMap)
+          .then((evaluationResult) => {
+            condition.factResult = evaluationResult.leftHandSideValue
+            condition.valueResult = evaluationResult.rightHandSideValue
+            condition.result = evaluationResult.result
+            return evaluationResult.result
+          })
+      }
+    }
+
+    const evaluateConditions = (conds, method) => {
+      if (!Array.isArray(conds)) conds = [conds]
+      return Promise.all(
+        conds.map((c) => evaluateCondition(c))
+      ).then((results) => {
+        return method.call(results, (r) => r === true)
+      })
+    }
+
+    const prioritizeAndRun = (conds, operator) => {
+      if (conds.length === 0) return Promise.resolve(operator === 'all')
+      if (conds.length === 1) return evaluateCondition(conds[0])
+      // No priority sorting in static evaluate — evaluate all at once
+      return operator === 'any'
+        ? evaluateConditions(conds, Array.prototype.some)
+        : evaluateConditions(conds, Array.prototype.every)
+    }
+
+    const any = (conds) => prioritizeAndRun(conds, 'any')
+    const all = (conds) => prioritizeAndRun(conds, 'all')
+    const notOp = (cond) => prioritizeAndRun([cond], 'not').then((r) => !r)
+
+    let rootPromise
+    if (rootCondition.any) {
+      rootPromise = any(rootCondition.any)
+    } else if (rootCondition.all) {
+      rootPromise = all(rootCondition.all)
+    } else if (rootCondition.not) {
+      rootPromise = notOp(rootCondition.not)
+    } else {
+      rootPromise = evaluateCondition(rootCondition)
+    }
+
+    return rootPromise.then((result) => {
+      const event = { type: 'evaluate' }
+      if (result) {
+        return {
+          results: [{ conditions: rootCondition, event, result: true }],
+          failureResults: [],
+          events: [event],
+          failureEvents: []
+        }
+      } else {
+        return {
+          results: [],
+          failureResults: [{ conditions: rootCondition, event, result: false }],
+          events: [],
+          failureEvents: [event]
+        }
+      }
     })
   }
 }
