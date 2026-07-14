@@ -239,6 +239,10 @@ A React component for building and managing rules.
 
 ![React Rules](https://github.com/rafenden/react-rules/raw/main/demo/screenshot2.png)
 
+### [fast-json-rules-engine](https://github.com/BobDu/fast-json-rules-engine)
+
+A compiled, synchronous engine compatible with the json-rules-engine rule format — no async facts, no runtime rule mutation, but no Promise overhead either.
+
 
 ## License
 [ISC](./LICENSE)
