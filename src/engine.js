@@ -66,7 +66,11 @@ class Engine extends EventEmitter {
    * @param {object|Rule} rule - rule definition. Must be a instance of Rule
    */
   updateRule (rule) {
-    const ruleIndex = this.rules.findIndex(ruleInEngine => ruleInEngine.name === rule.name)
+    // names are optional and not unique, so look for the rule instance itself first
+    let ruleIndex = this.rules.indexOf(rule)
+    if (ruleIndex === -1) {
+      ruleIndex = this.rules.findIndex(ruleInEngine => ruleInEngine.name === rule.name)
+    }
     if (ruleIndex > -1) {
       this.rules.splice(ruleIndex, 1)
       this.addRule(rule)

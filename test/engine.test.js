@@ -102,6 +102,42 @@ describe('Engine', () => {
       expect(rule2.conditions.all.length).to.equal(2)
     })
 
+    it('updates the given rule instance when rules have no name', () => {
+      const rule1 = new Rule(factories.rule())
+      const rule2 = new Rule(factories.rule())
+      engine.addRule(rule1)
+      engine.addRule(rule2)
+
+      rule2.setConditions({ all: [] })
+      engine.updateRule(rule2)
+
+      expect(engine.rules).to.have.members([rule1, rule2])
+    })
+
+    it('updates the given rule instance when rules share a name', () => {
+      const rule1 = new Rule(factories.rule({ name: 'rule1' }))
+      const rule2 = new Rule(factories.rule({ name: 'rule1' }))
+      engine.addRule(rule1)
+      engine.addRule(rule2)
+
+      rule2.setConditions({ all: [] })
+      engine.updateRule(rule2)
+
+      expect(engine.rules).to.have.members([rule1, rule2])
+    })
+
+    it('replaces a rule with a new instance of the same name', () => {
+      const rule1 = new Rule(factories.rule({ name: 'rule1' }))
+      const rule2 = new Rule(factories.rule({ name: 'rule2' }))
+      const newRule1 = new Rule(factories.rule({ name: 'rule1' }))
+      engine.addRule(rule1)
+      engine.addRule(rule2)
+
+      engine.updateRule(newRule1)
+
+      expect(engine.rules).to.have.members([rule2, newRule1])
+    })
+
     it('updates rule incorrectly', async () => {
       const rule1 = new Rule(factories.rule({ name: 'rule1' }))
       engine.addRule(rule1)
